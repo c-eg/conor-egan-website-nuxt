@@ -1,7 +1,8 @@
 import type { Repository } from "~/shared/types/github";
 import { getRepositories, getRepositoryLanguages } from "./github-api";
 
-export const MAX_CONCURRENT_LANGUAGE_REQUESTS = 5;
+const MAX_CONCURRENT_LANGUAGE_REQUESTS = 5;
+const SYSTEMIC_GITHUB_ERROR_STATUSES = new Set([401, 403, 429]);
 
 export class MissingGitHubUserError extends Error {
     constructor() {
@@ -42,6 +43,14 @@ export async function getActiveRepositories(githubApiToken: string, username?: s
     );
 }
 
+function isSystemicGitHubError(error: unknown): boolean {
+    if (typeof error !== "object" || error === null || !("status" in error)) {
+        return false;
+    }
+
+    return typeof error.status === "number" && SYSTEMIC_GITHUB_ERROR_STATUSES.has(error.status);
+}
+
 async function getLanguagesOrFallback(
     githubApiToken: string,
     username: string,
@@ -51,7 +60,12 @@ async function getLanguagesOrFallback(
     try {
         const languages = await getRepositoryLanguages(githubApiToken, username, repositoryName);
         return Object.keys(languages);
-    } catch {
+    } catch (error) {
+        if (isSystemicGitHubError(error)) {
+            throw error;
+        }
+
+        console.warn(`Failed to fetch languages for ${username}/${repositoryName}`, error);
         return primaryLanguage ? [primaryLanguage] : [];
     }
 }
@@ -63,12 +77,18 @@ async function mapWithConcurrency<T, R>(
 ): Promise<R[]> {
     const results = new Array<R>(items.length);
     let nextIndex = 0;
+    let failed = false;
 
     async function worker() {
-        while (nextIndex < items.length) {
+        while (!failed && nextIndex < items.length) {
             const index = nextIndex;
             nextIndex += 1;
-            results[index] = await mapper(items[index]!);
+            try {
+                results[index] = await mapper(items[index]!);
+            } catch (error) {
+                failed = true;
+                throw error;
+            }
         }
     }
 

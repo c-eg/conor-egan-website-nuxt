@@ -86,7 +86,7 @@ describe("GitHub API", () => {
                 { name: "repo-3" },
                 { name: "repo-4" }
             ]);
-            expect(sentRequests().map((req) => req.url)).toEqual([
+            expect(sentRequests().map((request) => request.url)).toEqual([
                 "https://api.github.com/users/example-user/repos?per_page=100&page=1",
                 "https://api.github.com/users/example-user/repos?per_page=100&page=2",
                 "https://api.github.com/users/example-user/repos?per_page=100&page=3"
@@ -103,6 +103,23 @@ describe("GitHub API", () => {
 
             await expect(getRepositories(githubApiToken, username)).resolves.toEqual([{ name: "repo-1" }]);
             expect(fetchMock).toHaveBeenCalledTimes(2);
+        });
+
+        it("stops paginating once the maximum page cap is reached", async () => {
+            fetchMock.mockImplementation(async (input) => {
+                const url = new URL(String(input));
+                const page = Number(url.searchParams.get("page"));
+                return jsonResponse(200, [{ name: `repo-${page}` }], {
+                    link: `<https://api.github.com/users/example-user/repos?per_page=100&page=${page + 1}>; rel="next"`
+                });
+            });
+
+            const repositories = await getRepositories(githubApiToken, username);
+
+            expect(fetchMock).toHaveBeenCalledTimes(10);
+            expect(repositories).toHaveLength(10);
+            expect(repositories[0]).toEqual({ name: "repo-1" });
+            expect(repositories[9]).toEqual({ name: "repo-10" });
         });
 
         it("rejects when GitHub responds with an error", async () => {

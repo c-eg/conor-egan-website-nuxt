@@ -1,10 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRepositories, getRepositoryLanguages } from "../../server/utils/github/github-api";
-import {
-    getActiveRepositories,
-    MAX_CONCURRENT_LANGUAGE_REQUESTS,
-    MissingGitHubUserError
-} from "../../server/utils/github/github-repositories";
+import { getActiveRepositories, MissingGitHubUserError } from "../../server/utils/github/github-repositories";
 
 vi.mock("../../server/utils/github/github-api", () => ({
     getRepositories: vi.fn(),
@@ -28,10 +24,22 @@ function createOctokitRepository(overrides: Partial<OctokitRepository>): Octokit
     } as OctokitRepository;
 }
 
+function flushTurn(): Promise<void> {
+    return new Promise((resolve) => setImmediate(resolve));
+}
+
+function createHttpError(status: number, message: string): Error & { status: number } {
+    return Object.assign(new Error(message), { status });
+}
+
 describe("getActiveRepositories", () => {
     beforeEach(() => {
         vi.resetAllMocks();
         vi.mocked(getRepositoryLanguages).mockResolvedValue({});
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
     });
 
     it("converts GitHub repositories into portfolio repositories", async () => {
@@ -77,6 +85,18 @@ describe("getActiveRepositories", () => {
         expect(getRepositoryLanguages).not.toHaveBeenCalledWith(githubApiToken, username, "archived");
     });
 
+    it("returns an empty list without fetching languages when all repositories are archived", async () => {
+        vi.mocked(getRepositories).mockResolvedValue([
+            createOctokitRepository({ name: "archived-1", archived: true }),
+            createOctokitRepository({ name: "archived-2", archived: true })
+        ]);
+
+        const repositories = await getActiveRepositories(githubApiToken, username);
+
+        expect(repositories).toEqual([]);
+        expect(getRepositoryLanguages).not.toHaveBeenCalled();
+    });
+
     it("treats a missing star count as zero stars", async () => {
         vi.mocked(getRepositories).mockResolvedValue([
             createOctokitRepository({ stargazers_count: undefined })
@@ -87,7 +107,10 @@ describe("getActiveRepositories", () => {
         expect(repository?.stars).toBe(0);
     });
 
-    it("falls back to the primary language when an individual language request fails", async () => {
+    it("logs a warning and falls back to the primary language when an individual language request fails", async () => {
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const transientError = createHttpError(500, "Internal Server Error");
+
         vi.mocked(getRepositories).mockResolvedValue([
             createOctokitRepository({ name: "website", language: "Vue" }),
             createOctokitRepository({ name: "failing-with-language", language: "TypeScript" }),
@@ -98,7 +121,7 @@ describe("getActiveRepositories", () => {
             if (repo === "website") {
                 return { Vue: 5000, TypeScript: 3000 };
             }
-            throw new Error("GitHub rate limit exceeded");
+            throw transientError;
         });
 
         const repositories = await getActiveRepositories(githubApiToken, username);
@@ -112,6 +135,58 @@ describe("getActiveRepositories", () => {
             { name: "failing-without-language", languages: [] },
             { name: "failing-with-undefined-language", languages: [] }
         ]);
+        expect(warnSpy).toHaveBeenCalledTimes(3);
+        expect(warnSpy).toHaveBeenCalledWith(
+            "Failed to fetch languages for example-user/failing-with-language",
+            transientError
+        );
+    });
+
+    it.each([401, 403, 429])("rethrows systemic %i language errors instead of falling back", async (status) => {
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const systemicError = createHttpError(status, `GitHub error ${status}`);
+
+        vi.mocked(getRepositories).mockResolvedValue([
+            createOctokitRepository({ name: "website", language: "Vue" })
+        ]);
+        vi.mocked(getRepositoryLanguages).mockRejectedValue(systemicError);
+
+        await expect(getActiveRepositories(githubApiToken, username)).rejects.toBe(systemicError);
+        expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it("stops scheduling remaining language requests after a systemic error", async () => {
+        const systemicError = createHttpError(429, "Too Many Requests");
+        const octokitRepositories = Array.from({ length: 12 }, (_, index) =>
+            createOctokitRepository({ name: `repo-${index}`, language: "TypeScript" })
+        );
+        vi.mocked(getRepositories).mockResolvedValue(octokitRepositories);
+
+        const pendingRequests: Array<{
+            resolve: (value: Record<string, number>) => void;
+            reject: (reason: unknown) => void;
+        }> = [];
+
+        vi.mocked(getRepositoryLanguages).mockImplementation(() => {
+            return new Promise<Record<string, number>>((resolve, reject) => {
+                pendingRequests.push({ resolve, reject });
+            });
+        });
+
+        const repositoriesPromise = getActiveRepositories(githubApiToken, username);
+        await flushTurn();
+
+        expect(pendingRequests).toHaveLength(5);
+
+        pendingRequests[0]!.reject(systemicError);
+        await expect(repositoriesPromise).rejects.toBe(systemicError);
+
+        for (const pending of pendingRequests.slice(1)) {
+            pending.resolve({ TypeScript: 100 });
+        }
+        await flushTurn();
+
+        expect(getRepositoryLanguages).toHaveBeenCalledTimes(5);
     });
 
     it("rejects when fetching repositories fails", async () => {
@@ -138,7 +213,8 @@ describe("getActiveRepositories", () => {
     });
 
     it("bounds concurrent language requests and preserves repository order", async () => {
-        const totalRepositories = MAX_CONCURRENT_LANGUAGE_REQUESTS * 2 + 2;
+        const expectedConcurrency = 5;
+        const totalRepositories = 12;
         const octokitRepositories = Array.from({ length: totalRepositories }, (_, index) =>
             createOctokitRepository({ name: `repo-${index}` })
         );
@@ -165,21 +241,18 @@ describe("getActiveRepositories", () => {
 
         const repositoriesPromise = getActiveRepositories(githubApiToken, username);
 
-        // Flush microtasks so initial workers start their requests
-        await Promise.resolve();
-        expect(inFlight).toBe(MAX_CONCURRENT_LANGUAGE_REQUESTS);
+        await flushTurn();
+        expect(inFlight).toBe(expectedConcurrency);
 
-        // Resolve requests in reverse order of arrival to verify output ordering is preserved
         while (pendingResolvers.length > 0) {
             const next = pendingResolvers.pop()!;
             next.resolve({ [`Lang-${next.repo}`]: 100 });
-            await Promise.resolve();
-            await Promise.resolve();
+            await flushTurn();
         }
 
         const repositories = await repositoriesPromise;
 
-        expect(maxInFlight).toBe(MAX_CONCURRENT_LANGUAGE_REQUESTS);
+        expect(maxInFlight).toBe(expectedConcurrency);
         expect(repositories.map((repository) => ({
             name: repository.name,
             languages: repository.languages

@@ -1,6 +1,7 @@
 import { request } from "@octokit/request";
 
 const REPOSITORIES_PER_PAGE = 100;
+const MAX_REPOSITORY_PAGES = 10;
 
 function hasNextPage(linkHeader: string | undefined): boolean {
     if (!linkHeader) {
@@ -9,7 +10,7 @@ function hasNextPage(linkHeader: string | undefined): boolean {
 
     return linkHeader
         .split(",")
-        .some((part) => /;\s*rel="next"(?:\s*;|$)/i.test(part.trim()));
+        .some((part) => /;\s*rel=(?:"next"|next)(?:\s*;|$)/i.test(part.trim()));
 }
 
 async function getRepositoriesPage(githubApiToken: string, username: string, page: number) {
@@ -27,18 +28,17 @@ type GitHubRepository = Awaited<ReturnType<typeof getRepositoriesPage>>["data"][
 
 export async function getRepositories(githubApiToken: string, username: string): Promise<GitHubRepository[]> {
     const repositories: GitHubRepository[] = [];
-    let page = 1;
 
-    while (true) {
+    for (let page = 1; page <= MAX_REPOSITORY_PAGES; page += 1) {
         const response = await getRepositoriesPage(githubApiToken, username, page);
         repositories.push(...response.data);
 
         if (!hasNextPage(response.headers.link) || response.data.length === 0) {
             return repositories;
         }
-
-        page += 1;
     }
+
+    return repositories;
 }
 
 export async function getRepositoryLanguages(githubApiToken: string, username: string, repository: string) {

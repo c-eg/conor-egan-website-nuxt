@@ -1,7 +1,5 @@
 export function useRepositories() {
-    const runtimeConfig = useRuntimeConfig();
-
-    return useLazyFetch(`/api/github/repositories/${runtimeConfig.public.githubUser}`, {
+    return useLazyFetch("/api/github/repositories", {
         key: "github-repositories",
         default: () => []
     });

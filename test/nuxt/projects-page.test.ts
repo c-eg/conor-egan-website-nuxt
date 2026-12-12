@@ -10,8 +10,7 @@ const library = createRepository({ name: "library", stars: 20, languages: ["Java
 const scripts = createRepository({ name: "scripts", stars: 3, languages: ["TypeScript", "Shell"] });
 
 function respondWithRepositories(handler: () => Repository[] | Promise<Repository[]>) {
-    const url = `/api/github/repositories/${useRuntimeConfig().public.githubUser}`;
-    registerEndpoint(url, { handler, once: true });
+    registerEndpoint("/api/github/repositories", { handler, once: true });
 }
 
 async function renderLoadedProjectsPage() {

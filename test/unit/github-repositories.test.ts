@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getRepositories, getRepositoryLanguages } from "../../server/utils/github/github-api";
-import { getActiveRepositories } from "../../server/utils/github/github-repositories";
+import { getActiveRepositories, MissingGitHubUserError } from "../../server/utils/github/github-repositories";
 
 vi.mock("../../server/utils/github/github-api", () => ({
     getRepositories: vi.fn(),
@@ -88,5 +88,21 @@ describe("getActiveRepositories", () => {
         vi.mocked(getRepositoryLanguages).mockRejectedValue(gitHubError);
 
         await expect(getActiveRepositories(githubApiToken, username)).rejects.toBe(gitHubError);
+    });
+
+    it("trims surrounding whitespace from the username before querying GitHub", async () => {
+        vi.mocked(getRepositories).mockResolvedValue([createOctokitRepository({ name: "website" })]);
+
+        await getActiveRepositories(githubApiToken, `  ${username}  `);
+
+        expect(getRepositories).toHaveBeenCalledWith(githubApiToken, username);
+        expect(getRepositoryLanguages).toHaveBeenCalledWith(githubApiToken, username, "website");
+    });
+
+    it.each([undefined, "", "   "])("fails with MissingGitHubUserError when the username is %j", async (invalidUsername) => {
+        await expect(getActiveRepositories(githubApiToken, invalidUsername))
+            .rejects.toThrow(MissingGitHubUserError);
+
+        expect(getRepositories).not.toHaveBeenCalled();
     });
 });

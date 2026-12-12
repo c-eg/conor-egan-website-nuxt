@@ -1,14 +1,26 @@
 import { useRuntimeConfig } from "#imports";
 import { getActiveRepositories, MissingGitHubUserError } from "#server/utils/github/github-repositories";
+import {
+    REPOSITORIES_CACHE_KEY,
+    REPOSITORIES_CACHE_MAX_AGE_SECONDS,
+    withRepositoriesCacheControl
+} from "#server/utils/github/github-repositories-cache";
 
-export default defineCachedEventHandler(async (event) => {
+const getCachedActiveRepositories = defineCachedFunction(getActiveRepositories, {
+    maxAge: REPOSITORIES_CACHE_MAX_AGE_SECONDS,
+    swr: false,
+    name: REPOSITORIES_CACHE_KEY,
+    getKey: () => REPOSITORIES_CACHE_KEY
+});
+
+export default defineEventHandler((event) => {
     const runtimeConfig = useRuntimeConfig(event);
 
-    return getActiveRepositories(runtimeConfig.githubApiToken, runtimeConfig.public.githubUser)
-        .catch(handleGitHubError);
-}, {
-    maxAge: 300,
-    getKey: () => "github-repositories"
+    return withRepositoriesCacheControl(
+        (value) => setResponseHeader(event, "Cache-Control", value),
+        () => getCachedActiveRepositories(runtimeConfig.githubApiToken, runtimeConfig.public.githubUser)
+            .catch(handleGitHubError)
+    );
 });
 
 function handleGitHubError(err: unknown): never {

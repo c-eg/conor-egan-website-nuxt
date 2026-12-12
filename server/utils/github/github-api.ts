@@ -1,14 +1,44 @@
 import { request } from "@octokit/request";
 
-export async function getRepositories(githubApiToken: string, username: string) {
-    const response = await request('GET /users/{username}/repos', {
+const REPOSITORIES_PER_PAGE = 100;
+
+function hasNextPage(linkHeader: string | undefined): boolean {
+    if (!linkHeader) {
+        return false;
+    }
+
+    return linkHeader
+        .split(",")
+        .some((part) => /;\s*rel="next"(?:\s*;|$)/i.test(part.trim()));
+}
+
+async function getRepositoriesPage(githubApiToken: string, username: string, page: number) {
+    return request('GET /users/{username}/repos', {
         headers: {
             authorization: `token ${githubApiToken}`
         },
         username,
+        per_page: REPOSITORIES_PER_PAGE,
+        page
     });
+}
 
-    return response.data;
+type GitHubRepository = Awaited<ReturnType<typeof getRepositoriesPage>>["data"][number];
+
+export async function getRepositories(githubApiToken: string, username: string): Promise<GitHubRepository[]> {
+    const repositories: GitHubRepository[] = [];
+    let page = 1;
+
+    while (true) {
+        const response = await getRepositoriesPage(githubApiToken, username, page);
+        repositories.push(...response.data);
+
+        if (!hasNextPage(response.headers.link) || response.data.length === 0) {
+            return repositories;
+        }
+
+        page += 1;
+    }
 }
 
 export async function getRepositoryLanguages(githubApiToken: string, username: string, repository: string) {

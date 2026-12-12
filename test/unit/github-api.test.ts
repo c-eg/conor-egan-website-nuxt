@@ -44,6 +44,26 @@ describe("GitHub API", () => {
             expect(request.headers.get("authorization")).toBe("token test-token");
         });
 
+        it("trims surrounding whitespace from the API token", async () => {
+            respondWith(200, []);
+
+            await getRepositories(`  ${githubApiToken}  `, username);
+
+            const request = sentRequest();
+            expect(request.headers.get("authorization")).toBe("token test-token");
+        });
+
+        it.each(["", "   "])("omits the authorization header when the API token is empty or blank (%j)", async (emptyToken) => {
+            respondWith(200, []);
+
+            await getRepositories(emptyToken, username);
+
+            const request = sentRequest();
+            expect(request.method).toBe("GET");
+            expect(request.url).toBe("https://api.github.com/users/example-user/repos");
+            expect(request.headers.has("authorization")).toBe(false);
+        });
+
         it("returns the repositories from the response", async () => {
             const repositories = [{ name: "website" }, { name: "library" }];
             respondWith(200, repositories);
@@ -68,6 +88,26 @@ describe("GitHub API", () => {
             expect(request.method).toBe("GET");
             expect(request.url).toBe("https://api.github.com/repos/example-user/website/languages");
             expect(request.headers.get("authorization")).toBe("token test-token");
+        });
+
+        it("trims surrounding whitespace from the API token", async () => {
+            respondWith(200, {});
+
+            await getRepositoryLanguages(`  ${githubApiToken}  `, username, "website");
+
+            const request = sentRequest();
+            expect(request.headers.get("authorization")).toBe("token test-token");
+        });
+
+        it.each(["", "   "])("omits the authorization header when the API token is empty or blank (%j)", async (emptyToken) => {
+            respondWith(200, {});
+
+            await getRepositoryLanguages(emptyToken, username, "website");
+
+            const request = sentRequest();
+            expect(request.method).toBe("GET");
+            expect(request.url).toBe("https://api.github.com/repos/example-user/website/languages");
+            expect(request.headers.has("authorization")).toBe(false);
         });
 
         it("returns the languages from the response", async () => {

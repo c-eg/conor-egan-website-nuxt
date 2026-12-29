@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { useRepositoryList } from "~/composables/repositories/use-repository-list";
+import { useRepositoryList, type RepositorySortOption } from "~/composables/repositories/use-repository-list";
 import type { Repository } from "~/shared/types/github";
 import { createRepository, namesOf } from "./fixtures/repository";
 
@@ -8,12 +8,12 @@ const bravo = createRepository({ name: "bravo", stars: 20, languages: ["Java"] }
 const charlie = createRepository({ name: "charlie", stars: 1, languages: ["TypeScript", "Shell"] });
 const notes = createRepository({ name: "notes", languages: [] });
 
-const sortCases = [
+const sortCases: { sortOption: RepositorySortOption, expectedNames: string[] }[] = [
     { sortOption: "Name Ascending", expectedNames: ["alpha", "bravo", "charlie"] },
     { sortOption: "Name Descending", expectedNames: ["charlie", "bravo", "alpha"] },
     { sortOption: "Stars Ascending", expectedNames: ["charlie", "alpha", "bravo"] },
     { sortOption: "Stars Descending", expectedNames: ["bravo", "alpha", "charlie"] }
-] as const;
+];
 
 describe("useRepositoryList", () => {
     it("shows all repositories with the most stars first by default", () => {

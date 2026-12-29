@@ -9,12 +9,12 @@ const sortComparisons = {
     "Stars Descending": (a, b) => b.stars - a.stars
 } satisfies Record<string, (a: Repository, b: Repository) => number>;
 
-type SortOption = keyof typeof sortComparisons;
+export type RepositorySortOption = keyof typeof sortComparisons;
 
 export function useRepositoryList(repositories: Ref<Repository[]>) {
     const selectedLanguage = ref(allLanguages);
-    const sortOptions = Object.keys(sortComparisons) as SortOption[];
-    const selectedSort = ref<SortOption>("Stars Descending");
+    const sortOptions = Object.keys(sortComparisons);
+    const selectedSort = ref<RepositorySortOption>("Stars Descending");
 
     const languageOptions = computed(() => {
         const languages = [...new Set(repositories.value.flatMap(repo => repo.languages))];

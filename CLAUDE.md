@@ -13,7 +13,7 @@ The package manager is pnpm.
 - `pnpm build` / `pnpm preview`: production build, then serve it locally
 - `pnpm generate`: static generation
 - `pnpm test`: runs every Vitest test once. `pnpm test:watch` reruns tests on change.
-- `pnpm test test/unit/github-api.test.ts` runs one file, `pnpm test --project unit` (or `nuxt`) runs one project, and `pnpm test -t "<test name>"` runs the tests whose name matches.
+- `pnpm test test/unit/github-repositories.test.ts` runs one file, `pnpm test --project unit` (or `nuxt`) runs one project, and `pnpm test -t "<test name>"` runs the tests whose name matches.
 - `pnpm typecheck`: runs `nuxt typecheck` (`vue-tsc -b --noEmit` over Nuxt's generated tsconfigs). It covers the app, the server, both test folders and `vitest.config.ts`. Vitest does not type-check, so run this as well as the tests.
 
 No linter is configured. CI (`.github/workflows/test.yml`) runs `pnpm typecheck` and then `pnpm test` on pull requests and on pushes to `main`. The test step has `if: ${{ !cancelled() }}`, so it still runs when the typecheck fails and both results are reported.
@@ -34,7 +34,7 @@ Both values come from `runtimeConfig` in `nuxt.config.ts` and are empty by defau
 ### Projects data flow
 
 1. `app/pages/projects.vue` calls `useRepositories()`. That composable wraps `useLazyFetch` for `/api/github/repositories`, using the key `github-repositories` and a default of `[]`. Data loads through `useLazyFetch` so the SSR payload is reused during hydration and client-side navigation renders right away. The project has no Pinia or other store.
-2. `server/api/github/repositories.get.ts` is a `defineCachedEventHandler` with `maxAge: 300` and a fixed cache key (`getKey: () => "github-repositories"`). It reads `runtimeConfig.public.githubUser` on the server, calls `getActiveRepositories` in `server/utils/github/github-repositories.ts`, returns a 500 if `githubUser` is missing or blank (`MissingGitHubUserError`), and turns any other rejection into a 502. `getActiveRepositories` fetches the user's repos through `server/utils/github/github-api.ts` (`@octokit/request`), drops archived repos, makes one languages request per repo, and maps the result to the `Repository` type. Only the first page of repos is requested, so at most 30 appear.
+2. `server/api/github/repositories.get.ts` is a `defineCachedEventHandler` with `maxAge: 300` and a fixed cache key (`getKey: () => "github-repositories"`). It reads `runtimeConfig.public.githubUser` on the server, calls `getActiveRepositories` in `server/utils/github/github-repositories.ts`, returns a 500 if `githubUser` is missing or blank (`MissingGitHubUserError`), and turns any other rejection into a 502. `getActiveRepositories` uses private helpers in the same module to fetch the user's repos and their languages with `@octokit/request`. It drops archived repos before requesting languages and maps the remaining repos to `Repository` objects in GitHub's order. Only the first page of repos is requested, so at most 30 appear.
 3. The page passes the repositories ref to `useRepositoryList` in `app/composables/repositories/use-repository-list.ts`. The composable derives language options from the full list and returns the filtered, sorted repositories. The defaults are `"All"` and `"Stars Descending"`. To add a sort option, add its label and comparison function to `sortComparisons` in display order.
 
 `Repository` (`app/shared/types/github.ts`) is shared by the client and the server. Both sides import it as `~/shared/types/github`. This is not Nuxt's root-level `shared/` directory, so it is not auto-imported.
@@ -43,7 +43,7 @@ Both values come from `runtimeConfig` in `nuxt.config.ts` and are empty by defau
 
 - File names use kebab-case. Components appear in kebab-case in templates (`<repository-card>`).
 - Components, composables, and utils are imported explicitly (`import Card from "~/components/core/containers/card.vue"`) instead of relying on Nuxt auto-imports. Nuxt built-ins such as `ref`, `computed`, `useHead`, and `useRuntimeConfig` are still used without imports.
-- Code is grouped into feature folders (`app/composables/repositories/`, `server/utils/github/`), and file names keep their prefix inside them (`github/github-api.ts`). Nitro scans `server/utils/` recursively, so subfolders are still auto-imported.
+- Code is grouped into feature folders (`app/composables/repositories/`, `server/utils/github/`), and file names keep their prefix inside them (`github/github-repositories.ts`). Nitro scans `server/utils/` recursively, so subfolders are still auto-imported.
 - Route handlers import server utils through the `#server/...` alias. Server utils that unit tests import use relative imports for runtime values instead, because the `unit` Vitest project runs without Nuxt's aliases. Type-only `~` imports are fine there, since they are erased.
 - Each page sets its `<title>` and meta description with `useHead`, using the format `"<Page> | Conor Egan"`.
 
@@ -58,7 +58,7 @@ Both values come from `runtimeConfig` in `nuxt.config.ts` and are empty by defau
 
 `vitest.config.ts` defines two projects:
 
-- `unit` (`test/unit/`): plain Node, for server code. Nuxt aliases and auto-imports are not available. Collaborators are replaced with `vi.mock` using relative paths. The GitHub client tests stub the global `fetch` instead, so they assert the URL and headers GitHub actually receives.
+- `unit` (`test/unit/`): plain Node, for server code. Nuxt aliases and auto-imports are not available. The `getActiveRepositories` tests stub the global `fetch` so they exercise Octokit's URL and header construction without contacting GitHub.
 - `nuxt` (`test/nuxt/`): runs inside a Nuxt app through `@nuxt/test-utils`, so `~` and auto-imports such as `ref` and `useRuntimeConfig` work in the test files too. Used for composables, components and pages.
 
 Keep route handlers thin. Nitro globals such as `defineCachedEventHandler` and `createError` don't exist under Vitest, so put logic in `server/utils/`, where the `unit` project can test it.

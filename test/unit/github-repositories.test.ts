@@ -1,4 +1,3 @@
-import { setImmediate } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getActiveRepositories, MissingGitHubUserError } from "../../server/utils/github/github-repositories";
 
@@ -66,13 +65,21 @@ describe("getActiveRepositories", () => {
     });
 
     it("keeps active repositories in source order when the second language response arrives first", async () => {
+        const languageUrls: string[] = [];
+        const bothLanguagesRequested = Promise.withResolvers<void>();
+
         fetchMock.mockResolvedValueOnce(Response.json([
             website,
             { name: "archived", archived: true },
             library
         ])).mockImplementation(async (url) => {
+            languageUrls.push(String(url));
+            if (languageUrls.length === 2) {
+                bothLanguagesRequested.resolve();
+            }
+
             if (url === "https://api.github.com/repos/example-user/website/languages") {
-                await setImmediate();
+                await bothLanguagesRequested.promise;
                 return Response.json({ Vue: 5000 });
             }
             if (url === "https://api.github.com/repos/example-user/library/languages") {
@@ -87,12 +94,11 @@ describe("getActiveRepositories", () => {
             { name: "website", languages: ["Vue"] },
             { name: "library", languages: ["Java"] }
         ]);
-        expect(fetchMock.mock.calls.map(([url]) => url))
-            .not.toContain("https://api.github.com/repos/example-user/archived/languages");
+        expect(languageUrls).not.toContain("https://api.github.com/repos/example-user/archived/languages");
     });
 
     it("treats a missing star count as zero stars", async () => {
-        respondWithRepository(library);
+        respondWithRepository({ ...website, stargazers_count: undefined });
 
         const [repository] = await getActiveRepositories(githubApiToken, username);
 

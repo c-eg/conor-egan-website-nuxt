@@ -4,9 +4,7 @@ import Skeleton from "~/components/core/skeleton.vue";
 import RepositoryCard from "~/components/repositories/repository-card.vue";
 import RepositoryCardSkeleton from "~/components/repositories/repository-card-skeleton.vue";
 import { useRepositories } from "~/composables/repositories/use-repositories";
-import { useRepositoryFilters } from "~/composables/repositories/use-repository-filters";
-import { useRepositorySort } from "~/composables/repositories/use-repository-sort";
-import { RepositorySortOptions } from "~/utils/repositories/repository-sort-options";
+import { useRepositoryList } from "~/composables/repositories/use-repository-list";
 
 useHead({
   title: "Projects | Conor Egan",
@@ -16,9 +14,13 @@ useHead({
 });
 
 const { data: repositories, status } = useRepositories();
-
-const { filteredRepositories, repositoryFilterOptions, selectedFilterOption } = useRepositoryFilters(repositories);
-const { sortedRepositories, selectedSortOption } = useRepositorySort(filteredRepositories);
+const {
+  visibleRepositories,
+  languageOptions,
+  selectedLanguage,
+  sortOptions,
+  selectedSort
+} = useRepositoryList(repositories);
 
 const skeletonCardCount = 3;
 </script>
@@ -50,17 +52,17 @@ const skeletonCardCount = 3;
       <div class="filters">
         <label class="filter-control">
           <img class="filter-icon" src="~/assets/images/filter-icon.svg" alt="Filter"/>
-          <select v-model="selectedFilterOption">
-            <option v-for="filterOption in repositoryFilterOptions">
-              {{ filterOption }}
+          <select v-model="selectedLanguage">
+            <option v-for="language in languageOptions">
+              {{ language }}
             </option>
           </select>
         </label>
 
         <label class="filter-control">
           <img class="filter-icon" src="~/assets/images/sort-icon.svg" alt="Sort"/>
-          <select v-model="selectedSortOption">
-            <option v-for="sortOption in RepositorySortOptions">
+          <select v-model="selectedSort">
+            <option v-for="sortOption in sortOptions">
               {{ sortOption }}
             </option>
           </select>
@@ -68,7 +70,7 @@ const skeletonCardCount = 3;
       </div>
 
       <div class="projects">
-        <repository-card v-for="repo in sortedRepositories"
+        <repository-card v-for="repo in visibleRepositories"
                          :key="repo.url"
                          :repository="repo"/>
       </div>

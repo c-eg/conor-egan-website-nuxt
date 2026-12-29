@@ -23,6 +23,13 @@ function projectNames(): string[] {
         .map((heading) => heading.textContent?.trim() ?? "");
 }
 
+function projectControls() {
+    return {
+        filter: screen.getByRole<HTMLSelectElement>("combobox", { name: /filter/i }),
+        sort: screen.getByRole<HTMLSelectElement>("combobox", { name: /sort/i })
+    };
+}
+
 describe("projects page", () => {
     it("announces that the projects are loading while they load", async () => {
         respondWithRepositories(() => new Promise(() => {}));
@@ -52,11 +59,14 @@ describe("projects page", () => {
         expect(await screen.findByText("There are no projects at the moment.")).toBeTruthy();
     });
 
-    it("lists the projects with the most stars first", async () => {
+    it("defaults to all projects with the most stars first", async () => {
         respondWithRepositories(() => [website, library, scripts]);
 
         await renderLoadedProjectsPage();
 
+        const { filter, sort } = projectControls();
+        expect(filter.value).toBe("All");
+        expect(sort.value).toBe("Stars Descending");
         expect(projectNames()).toEqual(["library", "website", "scripts"]);
     });
 
@@ -64,18 +74,29 @@ describe("projects page", () => {
         respondWithRepositories(() => [website, library, scripts]);
         await renderLoadedProjectsPage();
 
-        await fireEvent.update(screen.getByRole("combobox", { name: /filter/i }), "TypeScript");
+        await fireEvent.update(projectControls().filter, "TypeScript");
 
         expect(projectNames()).toEqual(["website", "scripts"]);
     });
 
-    it("reorders the projects by the chosen sort option", async () => {
+    it("keeps the chosen sort when filtering by language and returning to All", async () => {
         respondWithRepositories(() => [website, library, scripts]);
         await renderLoadedProjectsPage();
+        const { filter, sort } = projectControls();
 
-        await fireEvent.update(screen.getByRole("combobox", { name: /sort/i }), "Name Ascending");
+        await fireEvent.update(sort, "Name Ascending");
 
         expect(projectNames()).toEqual(["library", "scripts", "website"]);
+
+        await fireEvent.update(filter, "TypeScript");
+
+        expect(projectNames()).toEqual(["scripts", "website"]);
+        expect(sort.value).toBe("Name Ascending");
+
+        await fireEvent.update(filter, "All");
+
+        expect(projectNames()).toEqual(["library", "scripts", "website"]);
+        expect(sort.value).toBe("Name Ascending");
     });
 
     it("sets the page title", async () => {

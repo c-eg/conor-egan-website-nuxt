@@ -20,6 +20,11 @@ const library = {
     archived: false
 };
 
+function respondWithRepository(repository: Record<string, unknown>, languages: Record<string, number> = {}) {
+    fetchMock.mockResolvedValueOnce(Response.json([repository]))
+        .mockResolvedValueOnce(Response.json(languages));
+}
+
 describe("getActiveRepositories", () => {
     beforeEach(() => {
         fetchMock.mockReset();
@@ -31,8 +36,7 @@ describe("getActiveRepositories", () => {
     });
 
     it("requests repositories and languages with the trimmed username and API token", async () => {
-        fetchMock.mockResolvedValueOnce(Response.json([website]))
-            .mockResolvedValueOnce(Response.json({}));
+        respondWithRepository(website);
 
         await getActiveRepositories(githubApiToken, `  ${username}  `);
 
@@ -48,8 +52,7 @@ describe("getActiveRepositories", () => {
     });
 
     it("converts GitHub repositories into portfolio repositories", async () => {
-        fetchMock.mockResolvedValueOnce(Response.json([website]))
-            .mockResolvedValueOnce(Response.json({ Vue: 5000, TypeScript: 3000 }));
+        respondWithRepository(website, { Vue: 5000, TypeScript: 3000 });
 
         const repositories = await getActiveRepositories(githubApiToken, username);
 
@@ -89,8 +92,7 @@ describe("getActiveRepositories", () => {
     });
 
     it("treats a missing star count as zero stars", async () => {
-        fetchMock.mockResolvedValueOnce(Response.json([library]))
-            .mockResolvedValueOnce(Response.json({}));
+        respondWithRepository(library);
 
         const [repository] = await getActiveRepositories(githubApiToken, username);
 

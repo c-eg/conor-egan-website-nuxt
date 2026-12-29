@@ -35,9 +35,7 @@ export async function getActiveRepositories(githubApiToken: string, username?: s
 
 async function getRepositories(githubApiToken: string, username: string) {
     const response = await request("GET /users/{username}/repos", {
-        headers: {
-            authorization: `token ${githubApiToken}`
-        },
+        headers: githubHeaders(githubApiToken),
         username
     });
 
@@ -46,12 +44,14 @@ async function getRepositories(githubApiToken: string, username: string) {
 
 async function getRepositoryLanguages(githubApiToken: string, username: string, repository: string) {
     const response = await request("GET /repos/{owner}/{repo}/languages", {
-        headers: {
-            authorization: `token ${githubApiToken}`
-        },
+        headers: githubHeaders(githubApiToken),
         owner: username,
         repo: repository
     });
 
     return response.data;
+}
+
+function githubHeaders(githubApiToken: string) {
+    return { authorization: `token ${githubApiToken}` };
 }
